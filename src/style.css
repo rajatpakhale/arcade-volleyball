@@ -1,0 +1,321 @@
+/* Make the 3D canvas fill the whole screen with no scrollbars. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #6fc3f7; /* sky color, shown for a split second before the scene loads */
+
+  /* Mobile: stop scrolling, pull-to-refresh, zoom, text selection and the
+     grey tap flash, so the browser doesn't fight with the game. */
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none; /* stop the browser from scrolling/zooming when touched */
+}
+
+/* ==========================================================================
+   Game UI (scoreboard, point announcement, match-over screen)
+   ========================================================================== */
+:root {
+  --blue: #2f6fe4;
+  --blue-dark: #1d4bb0;
+  --red: #e43b3b;
+  --red-dark: #a82222;
+  --yellow: #ffc52e;
+  --purple: #6a4fd8;
+  --ink: #1d2350;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  z-index: 10; /* above the touch controls, so the match-over screen covers them */
+  pointer-events: none; /* clicks pass through to the game, except the button */
+  font-family: "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+  font-weight: 800;
+  color: white;
+  user-select: none;
+}
+
+/* --- Scoreboard ---------------------------------------------------------- */
+.scoreboard {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.score-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  border-radius: 16px;
+  border: 3px solid white;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+.score-card.blue { background: var(--blue); }
+.score-card.red { background: var(--red); }
+
+.score-name {
+  font-size: 14px;
+  letter-spacing: 1px;
+  opacity: 0.9;
+}
+
+.score-value {
+  display: inline-block;
+  min-width: 1ch;
+  font-size: 32px;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+.score-value.bump { animation: bump 0.45s ease-out; }
+
+.score-target {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 10px;
+  letter-spacing: 1px;
+  border: 3px solid white;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+.score-target strong { font-size: 22px; line-height: 1; }
+
+/* --- Mode button (VS CPU / 2 PLAYERS) ------------------------------------- */
+.mode-button {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 3px solid white;
+  background: var(--purple);
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+}
+.mode-button:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+
+/* --- Point announcement ---------------------------------------------------- */
+.announcement {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  padding: 12px 28px;
+  border-radius: 20px;
+  border: 4px solid white;
+  font-size: clamp(28px, 7vw, 56px);
+  white-space: nowrap;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.3);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  opacity: 0;
+}
+.announcement.blue { background: var(--blue); }
+.announcement.red { background: var(--red); }
+.announcement.show { animation: announce 1.6s ease-out forwards; }
+
+/* --- Match over screen ----------------------------------------------------- */
+.match-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 24, 70, 0.55);
+  pointer-events: auto; /* this layer catches clicks */
+  animation: fade-in 0.3s ease-out;
+}
+.match-over.hidden { display: none; }
+
+.match-over-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 36px;
+  margin: 16px;
+  border-radius: 24px;
+  background: white;
+  color: var(--ink);
+  border: 5px solid var(--yellow);
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.25);
+  animation: pop-in 0.4s ease-out;
+}
+
+.match-over-title {
+  font-size: 14px;
+  letter-spacing: 3px;
+  color: var(--purple);
+}
+.match-over-winner { font-size: clamp(32px, 8vw, 52px); }
+.match-over-winner.blue { color: var(--blue); }
+.match-over-winner.red { color: var(--red); }
+.match-over-score { font-size: 24px; opacity: 0.8; }
+
+.restart-button {
+  margin-top: 8px;
+  padding: 12px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #c9921a;
+  transition: transform 0.1s;
+}
+.restart-button:hover { transform: translateY(-2px); }
+.restart-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #c9921a; }
+
+/* --- Animations -------------------------------------------------------------- */
+@keyframes bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.6); }
+  100% { transform: scale(1); }
+}
+@keyframes announce {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+  15% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  25% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  80% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(0.9); opacity: 0; }
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop-in {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+/* ==========================================================================
+   Mobile touch controls (only added to the page on touch devices)
+   ========================================================================== */
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none; /* only the joysticks and buttons catch touches */
+
+  /* Sizes scale with screen height so they fit small and large phones. */
+  --stick-size: clamp(96px, 30vh, 150px);
+}
+
+.touch-zone {
+  /* Big invisible touch areas: each player owns one half of the screen.
+     A thumb landing anywhere in its half grabs that player's joystick. */
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: auto;
+  touch-action: none;
+}
+.touch-zone.left { left: 0; }
+.touch-zone.right { right: 0; }
+
+.joystick {
+  /* Resting spot in the bottom corner; while held it moves under the thumb. */
+  position: absolute;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: var(--stick-size);
+  height: var(--stick-size);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  border: 4px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2), inset 0 0 0 6px rgba(255, 255, 255, 0.12);
+  pointer-events: none; /* the zone handles all touches */
+  opacity: 0.75;
+  transition: opacity 0.15s;
+}
+.touch-zone.left .joystick { left: calc(18px + env(safe-area-inset-left)); }
+.touch-zone.right .joystick { right: calc(18px + env(safe-area-inset-right)); }
+.joystick.active { opacity: 1; }
+
+.joystick.blue { background: rgba(47, 111, 228, 0.28); }
+.joystick.red { background: rgba(228, 59, 59, 0.28); }
+
+.joystick-knob {
+  --dx: 0px;
+  --dy: 0px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  border: 4px solid white;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy)));
+  pointer-events: none;
+}
+.joystick.blue .joystick-knob { background: var(--blue); }
+.joystick.red .joystick-knob { background: var(--red); }
+.joystick-knob.returning { transition: transform 0.12s ease-out; }
+
+/* --- "Rotate your device" screen (portrait only) ------------------------------ */
+#rotate-message {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px;
+  background: linear-gradient(180deg, #3d9cf0, #6a4fd8);
+  color: white;
+  font-family: "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+  font-weight: 800;
+  text-align: center;
+}
+.rotate-text { font-size: 22px; max-width: 260px; line-height: 1.3; }
+.rotate-phone {
+  width: 60px;
+  height: 100px;
+  border: 6px solid white;
+  border-radius: 14px;
+  animation: rotate-hint 2s ease-in-out infinite;
+}
+@keyframes rotate-hint {
+  0%, 20% { transform: rotate(0deg); }
+  50%, 70% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@media (orientation: portrait) {
+  body.touch-mode #rotate-message { display: flex; }
+  body.touch-mode #touch-controls { display: none; }
+}
+
+/* Player vs CPU on a touch screen: only the left (blue) joystick is needed. */
+body.mode-ai .touch-zone.right { display: none; }

@@ -1,0 +1,28 @@
+# Dependencies (reinstalled with `npm install`)
+node_modules/
+
+# Production build output (Vercel builds this itself)
+dist/
+dist-ssr/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Vercel local settings
+.vercel/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local Claude Code settings (personal, not for the repo)
+.claude/settings.local.json
