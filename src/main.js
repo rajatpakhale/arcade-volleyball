@@ -361,8 +361,8 @@ const ui = createUI({
 // skips every update (players, CPU, ball physics, hits, power charging, power
 // spike, point timer, animations, effects) and only redraws the frozen scene.
 // Nothing is reset: resuming continues from the exact same moment.
-// Reasons: 'user' (Play/Pause button, P / Esc), 'welcome' and 'orientation'
-// (phone overlays from screens.js).
+// Reasons: 'user' (Play/Pause button, P / Esc) and 'welcome' (the phone
+// welcome overlay from screens.js).
 const pauseReasons = new Set();
 const isPaused = () => pauseReasons.size > 0;
 function setPauseReason(reason, paused) {
@@ -387,7 +387,7 @@ function showFullscreenState() {
 }
 showFullscreenState();
 
-// Phones/tablets: welcome (fullscreen) overlay + "rotate your device" overlay.
+// Phones/tablets: welcome (fullscreen) overlay. Portrait and landscape both play.
 const screens = createScreens({ touch: touch.enabled, onBlockChange: setPauseReason });
 
 // Game mode: 'ai' = Player (blue) vs Computer (red), '2p' = two players.

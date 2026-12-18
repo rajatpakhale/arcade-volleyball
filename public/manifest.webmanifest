@@ -4,7 +4,7 @@
   "description": "A colorful arcade volleyball game. Play against the CPU or a friend.",
   "start_url": "/",
   "display": "fullscreen",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#6fc3f7",
   "theme_color": "#3d9cf0",
   "icons": [

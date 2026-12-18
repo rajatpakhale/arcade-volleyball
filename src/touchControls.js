@@ -162,7 +162,7 @@ function createJoystick(zone, colorClass) {
 /**
  * Builds the mobile controls for local 2-player mode.
  *
- * (The "rotate your device" and fullscreen screens live in screens.js.)
+ * (The welcome / fullscreen screen lives in screens.js.)
  *
  * @returns {{ enabled: boolean, getDirection: (side:number) => {x:number,z:number}, releaseAll: () => void }}
  */
