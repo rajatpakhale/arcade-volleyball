@@ -56,8 +56,16 @@ canvas {
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 8px;
+}
+
+/* One column per player: score card on top, element + power bar below. */
+.score-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
 }
 
 .score-card {
@@ -69,8 +77,15 @@ canvas {
   border: 3px solid white;
   box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
 }
-.score-card.blue { background: var(--blue); }
-.score-card.red { background: var(--red); }
+/* Glossy anime-style cards: a light-to-dark gradient plus a soft team glow. */
+.score-card.blue {
+  background: linear-gradient(180deg, #5b93ff 0%, var(--blue) 55%, var(--blue-dark) 100%);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25), 0 0 18px rgba(47, 111, 228, 0.55);
+}
+.score-card.red {
+  background: linear-gradient(180deg, #ff6b6b 0%, var(--red) 55%, var(--red-dark) 100%);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25), 0 0 18px rgba(228, 59, 59, 0.55);
+}
 
 .score-name {
   font-size: 14px;
@@ -84,7 +99,7 @@ canvas {
   font-size: 32px;
   line-height: 1;
   text-align: center;
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3), 0 0 10px rgba(255, 255, 255, 0.45);
 }
 .score-value.bump { animation: bump 0.45s ease-out; }
 
@@ -95,7 +110,7 @@ canvas {
   justify-content: center;
   padding: 4px 12px;
   border-radius: 14px;
-  background: var(--yellow);
+  background: linear-gradient(180deg, #ffe07a 0%, var(--yellow) 60%, #f0a81c 100%);
   color: var(--ink);
   font-size: 10px;
   letter-spacing: 1px;
@@ -123,6 +138,39 @@ canvas {
 }
 .mode-button:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
 
+/* --- Sound on/off + volume (top-left) ------------------------------------ */
+.sound-control {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  background: rgba(20, 24, 70, 0.45);
+  border: 3px solid white;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}
+.sound-button {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: var(--purple);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.sound-button.off { background: #8a8fb0; }
+.sound-volume {
+  width: clamp(60px, 10vw, 110px);
+  accent-color: var(--yellow);
+  cursor: pointer;
+}
+
 /* --- Point announcement ---------------------------------------------------- */
 .announcement {
   position: absolute;
@@ -140,7 +188,117 @@ canvas {
 }
 .announcement.blue { background: var(--blue); }
 .announcement.red { background: var(--red); }
+/* "🔥 BLUE GOT FIRE!" when a power fills with a random element */
+.announcement.power-ready {
+  background: var(--element-color, var(--purple));
+  font-size: clamp(20px, 4.5vw, 36px);
+  top: 22%;
+}
+.announcement.attack {
+  background: var(--element-color, var(--purple));
+  font-style: italic;
+  font-size: clamp(24px, 5.5vw, 44px);
+  top: 22%;
+}
 .announcement.show { animation: announce 1.6s ease-out forwards; }
+.announcement.point {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 34px 10px;
+  line-height: 1;
+}
+.announcement-big {
+  font-size: clamp(40px, 10vw, 84px);
+  font-style: italic;
+  letter-spacing: 2px;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.3), 0 0 18px rgba(255, 255, 255, 0.6);
+}
+.announcement-small { font-size: clamp(16px, 3.4vw, 26px); opacity: 0.95; margin-top: 4px; }
+
+/* Scoreboard card of the player who just scored: flashes white and grows. */
+.score-card.celebrate { animation: card-celebrate 0.9s ease-out; }
+@keyframes card-celebrate {
+  0% { transform: scale(1); filter: brightness(1); }
+  20% { transform: scale(1.18) rotate(-2deg); filter: brightness(1.8); }
+  45% { transform: scale(1.08) rotate(1deg); filter: brightness(1.2); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+/* Full-screen color flash (big impacts). Clicks pass straight through. */
+.screen-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 30%, var(--tint, white) 120%);
+  opacity: 0;
+}
+.screen-tint.flash { animation: screen-flash 0.5s ease-out; }
+@keyframes screen-flash {
+  0% { opacity: 0; }
+  15% { opacity: var(--tint-strength, 0.35); }
+  100% { opacity: 0; }
+}
+
+/* --- Element + power meter (under each score card) -------------------------- */
+.power-meter {
+  --charge: 0;
+  --element-color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.power-element {
+  align-self: center;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--element-color);
+  border: 2px solid white;
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+.power-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid white;
+  background: rgba(20, 24, 70, 0.55);
+  overflow: hidden;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+}
+.power-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(var(--charge));
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.35), var(--element-color));
+}
+/* Red's bar fills from the right, toward the middle like a fighting game. */
+.power-meter.red .power-fill { transform-origin: right center; background: linear-gradient(270deg, rgba(255, 255, 255, 0.35), var(--element-color)); }
+.power-label {
+  position: relative; /* above the fill */
+  display: block;
+  text-align: center;
+  font-size: 9px;
+  line-height: 10px;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+}
+.power-meter.ready .power-bar {
+  border-color: #fff6b0;
+  animation: power-ready 0.6s ease-in-out infinite alternate;
+}
+.power-meter.ready .power-label,
+.power-meter.armed .power-label { color: var(--ink); text-shadow: none; }
+.power-meter.armed .power-bar { background: white; border-color: var(--yellow); animation: power-ready 0.25s ease-in-out infinite alternate; }
+.power-meter.ready .power-fill { background: linear-gradient(90deg, #fff6b0, var(--element-color), #fff6b0); }
+@keyframes power-ready {
+  from { box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2), 0 0 4px var(--element-color); transform: scale(1); }
+  to { box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2), 0 0 16px var(--element-color), 0 0 4px white; transform: scale(1.06); }
+}
 
 /* --- Match over screen ----------------------------------------------------- */
 .match-over {

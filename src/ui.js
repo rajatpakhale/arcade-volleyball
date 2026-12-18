@@ -17,26 +17,39 @@ const CLASSES = { [LEFT]: 'blue', [RIGHT]: 'red' };
  * @param {number} options.pointsToWin
  * @param {() => void} options.onRestart     called when Restart Match is clicked
  * @param {() => void} options.onToggleMode  called when the mode button is clicked
+ * @param {object} options.sound             the sound system (for the on/off + volume controls)
  */
-export function createUI({ pointsToWin, onRestart, onToggleMode }) {
+export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
   const root = document.createElement('div');
   root.id = 'ui';
   root.innerHTML = `
     <div class="scoreboard">
-      <div class="score-card blue">
-        <span class="score-name">BLUE</span>
-        <span class="score-value" data-side="blue">0</span>
+      <div class="score-side">
+        <div class="score-card blue">
+          <span class="score-name">BLUE</span>
+          <span class="score-value" data-side="blue">0</span>
+        </div>
+        ${powerMeterHTML('blue')}
       </div>
       <div class="score-target">FIRST TO<strong>${pointsToWin}</strong></div>
-      <div class="score-card red">
-        <span class="score-value" data-side="red">0</span>
-        <span class="score-name red-name">RED</span>
+      <div class="score-side">
+        <div class="score-card red">
+          <span class="score-value" data-side="red">0</span>
+          <span class="score-name red-name">RED</span>
+        </div>
+        ${powerMeterHTML('red')}
       </div>
     </div>
 
     <button class="mode-button" type="button" title="Switch mode (M)"></button>
 
+    <div class="sound-control">
+      <button class="sound-button" type="button" title="Sound on/off (N)" aria-label="Sound on/off"></button>
+      <input class="sound-volume" type="range" min="0" max="100" step="5" aria-label="Volume" />
+    </div>
+
     <div class="announcement"></div>
+    <div class="screen-tint"></div>
 
     <div class="match-over hidden">
       <div class="match-over-panel">
@@ -54,17 +67,45 @@ export function createUI({ pointsToWin, onRestart, onToggleMode }) {
     [RIGHT]: root.querySelector('[data-side="red"]'),
   };
   const announcement = root.querySelector('.announcement');
+  const screenTint = root.querySelector('.screen-tint');
+  const scoreCards = {
+    [LEFT]: root.querySelector('.score-card.blue'),
+    [RIGHT]: root.querySelector('.score-card.red'),
+  };
   const matchOver = root.querySelector('.match-over');
   const winnerText = root.querySelector('.match-over-winner');
   const finalScore = root.querySelector('.match-over-score');
   const restartButton = root.querySelector('.restart-button');
   const modeButton = root.querySelector('.mode-button');
   const redName = root.querySelector('.red-name');
+  const powerEls = {
+    [LEFT]: root.querySelector('.power-meter[data-side="blue"]'),
+    [RIGHT]: root.querySelector('.power-meter[data-side="red"]'),
+  };
 
   modeButton.addEventListener('click', () => {
     modeButton.blur(); // keep keyboard keys going to the game
     onToggleMode();
   });
+
+  // --- Sound on/off + master volume --------------------------------------
+  const soundButton = root.querySelector('.sound-button');
+  const soundVolume = root.querySelector('.sound-volume');
+  function showSoundSettings({ enabled, volume }) {
+    soundButton.textContent = enabled && volume > 0 ? '🔊' : '🔇';
+    soundButton.classList.toggle('off', !enabled || volume === 0);
+    soundVolume.value = Math.round(volume * 100);
+  }
+  showSoundSettings(sound.getSettings());
+  sound.onChange(showSoundSettings);
+  soundButton.addEventListener('click', () => {
+    soundButton.blur();
+    sound.toggle();
+  });
+  soundVolume.addEventListener('input', () => sound.setVolume(soundVolume.value / 100));
+  soundVolume.addEventListener('change', () => soundVolume.blur()); // keys go back to the game
+  // Don't let touches on the controls reach the joysticks underneath.
+  root.querySelector('.sound-control').addEventListener('pointerdown', (event) => event.stopPropagation());
 
   restartButton.addEventListener('click', () => {
     restartButton.blur(); // so Space/Enter go back to the game, not the button
@@ -91,14 +132,63 @@ export function createUI({ pointsToWin, onRestart, onToggleMode }) {
     updateScore(match, scoredSide = null) {
       scoreEls[LEFT].textContent = match.score[LEFT];
       scoreEls[RIGHT].textContent = match.score[RIGHT];
-      if (scoredSide !== null) replayAnimation(scoreEls[scoredSide], 'bump');
+      if (scoredSide !== null) {
+        replayAnimation(scoreEls[scoredSide], 'bump');
+        replayAnimation(scoreCards[scoredSide], 'celebrate'); // the card flashes and grows
+      }
     },
 
-    /** Big "Blue scores!" banner in the middle of the screen. */
+    /** Big "POINT! Blue scores" banner in the middle of the screen. */
     showPointAnnouncement(side) {
-      announcement.textContent = `${NAMES[side]} scores!`;
-      announcement.className = `announcement ${CLASSES[side]}`;
+      announcement.innerHTML = `<span class="announcement-big">POINT!</span><span class="announcement-small">${NAMES[side]} scores</span>`;
+      announcement.className = `announcement point ${CLASSES[side]}`;
       replayAnimation(announcement, 'show');
+    },
+
+    /** Show a player's current element next to their power bar ("❓ RANDOM" while charging). */
+    setElement(side, element) {
+      const el = powerEls[side];
+      el.querySelector('.power-element').textContent = `${element.icon} ${element.name}`;
+      el.style.setProperty('--element-color', element.css);
+      el.title = element.attack;
+    },
+
+    /** Banner when a power fills and its random element is revealed: "🔥 BLUE GOT FIRE!". */
+    showPowerReadyAnnouncement(side, element) {
+      const team = side === LEFT ? 'BLUE' : 'RED';
+      announcement.textContent = `${element.icon} ${team} GOT ${element.name}!`;
+      announcement.className = 'announcement power-ready';
+      announcement.style.setProperty('--element-color', element.css);
+      replayAnimation(announcement, 'show');
+    },
+
+    /**
+     * Fill a player's power bar. charge: 0..1.
+     * state: 'charging' or 'armed' (full: the next head hit is a power spike).
+     */
+    updatePower(side, charge, state) {
+      const el = powerEls[side];
+      el.style.setProperty('--charge', state === 'armed' ? '1' : charge.toFixed(3));
+      if (el.dataset.state === state) return; // nothing changed: skip the DOM work
+      el.dataset.state = state;
+      el.classList.toggle('armed', state === 'armed');
+      const labels = { charging: 'POWER', armed: '⚡ POWER SPIKE READY!' };
+      el.querySelector('.power-label').textContent = labels[state];
+    },
+
+    /** Big attack-name banner, e.g. "🔥 INFERNO STRIKE!", in the element's color. */
+    showAttackAnnouncement(element) {
+      announcement.textContent = `${element.icon} ${element.attack.toUpperCase()}!`;
+      announcement.className = 'announcement attack';
+      announcement.style.setProperty('--element-color', element.css);
+      replayAnimation(announcement, 'show');
+    },
+
+    /** A quick full-screen color flash, e.g. the element color on a big impact. */
+    flashScreen(cssColor, strength = 0.35) {
+      screenTint.style.setProperty('--tint', cssColor);
+      screenTint.style.setProperty('--tint-strength', strength);
+      replayAnimation(screenTint, 'flash');
     },
 
     hideAnnouncement() {
@@ -117,4 +207,16 @@ export function createUI({ pointsToWin, onRestart, onToggleMode }) {
       matchOver.classList.add('hidden');
     },
   };
+}
+
+/** The element name + power bar shown under each score card. */
+function powerMeterHTML(colorClass) {
+  return `
+    <div class="power-meter ${colorClass}" data-side="${colorClass}">
+      <span class="power-element"></span>
+      <div class="power-bar">
+        <div class="power-fill"></div>
+        <span class="power-label">POWER</span>
+      </div>
+    </div>`;
 }

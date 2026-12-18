@@ -169,7 +169,11 @@ export function createTouchControls() {
 
   if (!shouldUseTouchControls()) {
     // Desktop: no overlay, directions are always zero.
-    return { enabled: false, getDirection: () => none, isPortraitBlocked: () => false };
+    return {
+      enabled: false,
+      getDirection: () => none,
+      isPortraitBlocked: () => false,
+    };
   }
 
   document.body.classList.add('touch-mode');

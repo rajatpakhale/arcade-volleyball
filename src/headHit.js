@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BALL_RADIUS } from './ball.js';
 import { GRAVITY, FLOOR_Y } from './ballPhysics.js';
+import { NET_TOP_Y, NET_TAPE_HEIGHT } from './court.js';
 
 // ---------------------------------------------------------------------------
 // Tuning values
@@ -33,6 +34,17 @@ const MAX_FORWARD_SPEED = 9;
 // a hit gives (it replaces the old velocity, never adds to it), so the arc
 // tops out around 6 units high - well inside the stadium.
 const HIT_UP_STRENGTH = 10;
+
+// --- Power spike (special attack) ------------------------------------------
+// Same rules, same court. On a power hit the ball rises with the jumping
+// player for a moment (see main.js), then this smashes it from up high,
+// over the net, much faster than a normal hit, deep into the other half.
+const POWER_TARGET_MIN_X = 4;
+const POWER_TARGET_MAX_X = 6.8;
+export const POWER_SPIKE_SPEED = 13; // ground speed (a normal hit is about 7)
+// The ball's center must pass at least this high over the net
+// (net top edge 2.52 + ball radius 0.42 = 2.94, plus a safety margin).
+const POWER_NET_CLEARANCE_Y = NET_TOP_Y + NET_TAPE_HEIGHT / 2 + BALL_RADIUS + 0.45;
 
 // After a hit, this player can't hit again for this many seconds.
 const HIT_COOLDOWN = 0.3;
@@ -90,9 +102,11 @@ const offset = new THREE.Vector3();
  * @param {object} ballPhysics  from createBallPhysics()
  * @param {number} delta        seconds since the last frame
  * @param {boolean} canHit      false = ball is dead (rally over), so no hits
+ * @param {boolean} powerShot   true = this hit starts a power spike: the ball stops
+ *                              here, and main.js lifts it, then calls launchPowerSpike()
  * @returns {boolean} true if the ball was hit this frame
  */
-export function updateHeadHit(hitbox, ballPhysics, delta, canHit = true) {
+export function updateHeadHit(hitbox, ballPhysics, delta, canHit = true, powerShot = false) {
   // 1. Follow the head. getWorldPosition includes walking and the character's scale.
   hitbox.player.userData.head.getWorldPosition(hitbox.center);
   hitbox.debugMesh.position.copy(hitbox.center);
@@ -124,6 +138,11 @@ export function updateHeadHit(hitbox, ballPhysics, delta, canHit = true) {
   //    y: a fixed upward speed
   //    x and z: just fast enough to reach a random spot in their half
   const towardOpponent = -hitbox.side;
+  if (powerShot) {
+    ballPhysics.velocity.set(0, 0, 0); // held for the lift; launched by launchPowerSpike()
+    hitbox.cooldown = HIT_COOLDOWN;
+    return true;
+  }
   const targetX = towardOpponent * randomBetween(HIT_TARGET_MIN_X, HIT_TARGET_MAX_X);
   const targetZ = randomBetween(-HIT_TARGET_MAX_Z, HIT_TARGET_MAX_Z);
 
@@ -146,6 +165,43 @@ export function updateHeadHit(hitbox, ballPhysics, delta, canHit = true) {
 
   hitbox.cooldown = HIT_COOLDOWN;
   return true;
+}
+
+/**
+ * Power spike: smash the ball from where it is now (high above the hitter)
+ * toward a random deep spot in the other half, at POWER_SPIKE_SPEED.
+ * If that line would hit the net, it slows down a little (giving a higher,
+ * longer arc) until it safely clears the net.
+ *
+ * @param {object} ballPhysics
+ * @param {number} towardOpponent  +1 = toward the right side, -1 = toward the left
+ * @param {number} [speed]         ground speed, for tuning
+ */
+export function launchPowerSpike(ballPhysics, towardOpponent, speed = POWER_SPIKE_SPEED) {
+  const ballPos = ballPhysics.mesh.position;
+  const targetX = towardOpponent * randomBetween(POWER_TARGET_MIN_X, POWER_TARGET_MAX_X);
+  const targetZ = randomBetween(-HIT_TARGET_MAX_Z, HIT_TARGET_MAX_Z);
+  const dx = targetX - ballPos.x;
+  const dz = targetZ - ballPos.z;
+  const groundDistance = Math.hypot(dx, dz);
+
+  let groundSpeed = speed;
+  let vy = 0;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const flightTime = groundDistance / groundSpeed;
+    // Upward speed so it reaches the floor exactly at the target:
+    // floor = start + vy*t - g*t²/2
+    vy = (FLOOR_Y - ballPos.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime;
+    // Height when it passes over the net (x = 0):
+    const tNet = Math.abs(ballPos.x) / (groundSpeed * Math.abs(dx / groundDistance));
+    const yNet = ballPos.y + vy * tNet - 0.5 * GRAVITY * tNet * tNet;
+    if (yNet >= POWER_NET_CLEARANCE_Y) break;
+    groundSpeed *= 0.92; // too low over the net: a bit slower = a bit higher
+  }
+
+  const scale = groundSpeed / groundDistance;
+  ballPhysics.velocity.set(dx * scale, vy, dz * scale);
+  ballPhysics.isResting = false;
 }
 
 /** A random number between min and max. */
