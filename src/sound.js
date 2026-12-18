@@ -80,7 +80,8 @@ export function createSoundSystem() {
   }
   // The first tap, click or key press anywhere starts the audio.
   for (const type of ['pointerdown', 'keydown', 'touchend']) {
-    window.addEventListener(type, unlock, { passive: true });
+    // capture: true = hear it even if a button stops the tap from bubbling up.
+    window.addEventListener(type, unlock, { passive: true, capture: true });
   }
 
   function applyVolume() {

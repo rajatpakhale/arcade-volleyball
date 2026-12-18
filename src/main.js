@@ -19,6 +19,7 @@ import { createPowerMeter, updatePowerMeter, resetPowerMeter, usePower } from '.
 import { createSpecialEffects } from './specialEffects.js';
 import { createCameraEffects } from './cameraEffects.js';
 import { createSoundSystem } from './sound.js';
+import { createScreens, isFullscreen, isFullscreenSupported, onFullscreenChange, toggleFullscreen } from './screens.js';
 
 // ---------------------------------------------------------------------------
 // 1. Renderer: draws the 3D scene into a <canvas>
@@ -65,26 +66,68 @@ const mustSee = [
  * Moves the camera back along its viewing direction until every "mustSee"
  * point fits on screen. On a wide screen it stays close; on a narrow phone
  * in portrait it backs away so the whole court still fits.
+ * The camera only moves: the court is never stretched or squashed.
  */
 function fitCamera() {
-  // With touch controls, keep the bottom of the screen free for the
-  // joysticks: the court must fit above this line (-1 = very bottom).
-  const bottomLimit = touch.enabled ? -0.3 : -0.94;
-  // Looking a little lower moves the court up the screen, away from the controls.
-  const target = touch.enabled ? cameraTarget.clone().setY(cameraTarget.y - 1.4) : cameraTarget;
+  if (touch.enabled) fitCameraForTouch();
+  else fitCameraToLimits(cameraTarget, (p, i) => Math.abs(p.x) < 0.94 && p.y > -0.94 && p.y < 0.94);
+}
 
-  const p = new THREE.Vector3();
-  for (let distance = 14; distance < 80; distance += 0.25) {
+/** Smallest camera distance (biggest court) where every point passes `fits(projectedPoint, index)`. */
+const projected = new THREE.Vector3();
+function fitCameraToLimits(target, fits) {
+  let distance = 14;
+  for (; distance < 80; distance += 0.25) {
     camera.position.copy(target).addScaledVector(cameraDirection, distance);
     camera.lookAt(target);
     camera.updateMatrixWorld();
-    const allVisible = mustSee.every((point) => {
-      p.copy(point).project(camera); // convert to screen space (-1..1)
-      return Math.abs(p.x) < 0.94 && p.y > bottomLimit && p.y < 0.94;
-    });
-    if (allVisible) break;
+    if (mustSee.every((point, i) => fits(projected.copy(point).project(camera), i))) break;
   }
   cameraFx.setBase(camera.position, target); // this is the normal gameplay camera
+  return distance;
+}
+
+/**
+ * Phones and tablets: measure where the HUD (top) and the resting joystick
+ * (bottom corner) really are, then frame the court as BIG as possible in the
+ * space that is left. Tries a few heights for the camera's aim point and keeps
+ * the one that gives the closest camera.
+ */
+function fitCameraForTouch() {
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const toNdcY = (px) => 1 - (2 * px) / height; // screen pixels -> -1..1 (up = +1)
+
+  // Lowest edge of the top HUD: the far court edge must stay below it.
+  let hudBottom = 0;
+  for (const el of document.querySelectorAll('.scoreboard, .sound-control, .mode-button, .fullscreen-button')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.height > 0) hudBottom = Math.max(hudBottom, rect.bottom);
+  }
+  const farTop = toNdcY(hudBottom + 6);
+
+  // Resting joystick (bottom-left; the right one mirrors it): the near court
+  // corners must be ABOVE it or INSIDE it horizontally, never under it.
+  const stick = document.querySelector('.touch-zone.left .joystick');
+  const stickRect = stick?.getBoundingClientRect();
+  const hasStick = stickRect && stickRect.width > 0;
+  const stickTop = hasStick ? toNdcY(stickRect.top - 6) : -1;
+  const stickInnerX = hasStick ? 1 - (2 * (stickRect.right + 6)) / width : 1;
+
+  const fits = (p, i) => {
+    if (Math.abs(p.x) > 0.96 || p.y < -0.96 || p.y > 0.96) return false;
+    if (i === 2 || i === 3) return p.y < farTop; //                               far corners
+    if (i === 0 || i === 1) return p.y > stickTop || Math.abs(p.x) < stickInnerX; // near corners
+    return true; //                                                               highest ball points
+  };
+
+  let best = null;
+  for (let offset = -3; offset <= 1.001; offset += 0.25) {
+    const target = cameraTarget.clone().setY(cameraTarget.y + offset);
+    const distance = fitCameraToLimits(target, fits);
+    if (!best || distance < best.distance - 0.01) best = { distance, target };
+  }
+  fitCameraToLimits(best.target, fits);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +343,52 @@ const match = createMatch();
 // Sound: starts on the first tap / click / key press (browser rule). N = on/off.
 const sound = createSoundSystem();
 onKeyPress('KeyN', () => sound.toggle());
-const ui = createUI({ pointsToWin: POINTS_TO_WIN, onRestart: restartMatch, onToggleMode: toggleMode, sound });
+const ui = createUI({
+  pointsToWin: POINTS_TO_WIN,
+  onRestart: restartMatch,
+  onToggleMode: toggleMode,
+  sound,
+  onTogglePause: toggleUserPause,
+  onToggleFullscreen: async () => {
+    const wasFullscreen = isFullscreen();
+    const started = await toggleFullscreen();
+    if (!wasFullscreen && !started) screens.showFullscreenProblem();
+  },
+});
+
+// --- Pause -----------------------------------------------------------------
+// ONE central pause state. While anything is pausing the game, the game loop
+// skips every update (players, CPU, ball physics, hits, power charging, power
+// spike, point timer, animations, effects) and only redraws the frozen scene.
+// Nothing is reset: resuming continues from the exact same moment.
+// Reasons: 'user' (Play/Pause button, P / Esc), 'welcome' and 'orientation'
+// (phone overlays from screens.js).
+const pauseReasons = new Set();
+const isPaused = () => pauseReasons.size > 0;
+function setPauseReason(reason, paused) {
+  if (paused) pauseReasons.add(reason);
+  else pauseReasons.delete(reason);
+  if (paused) touch.releaseAll(); // no joystick stays "held" through a pause
+  ui.setPaused(pauseReasons.has('user')); // the MATCH PAUSED screen is for the user's own pause
+}
+function toggleUserPause() {
+  if (match.isOver) return; // the match-over screen has its own Restart button
+  setPauseReason('user', !pauseReasons.has('user'));
+}
+onKeyPress('KeyP', toggleUserPause);
+onKeyPress('Escape', toggleUserPause);
+// Phone call, app switch or tab hidden in the middle of a match: pause it.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !match.isOver) setPauseReason('user', true);
+});
+
+function showFullscreenState() {
+  ui.setFullscreenState({ supported: touch.enabled && isFullscreenSupported(), active: isFullscreen() });
+}
+showFullscreenState();
+
+// Phones/tablets: welcome (fullscreen) overlay + "rotate your device" overlay.
+const screens = createScreens({ touch: touch.enabled, onBlockChange: setPauseReason });
 
 // Game mode: 'ai' = Player (blue) vs Computer (red), '2p' = two players.
 let gameMode = 'ai';
@@ -335,6 +423,7 @@ function startServe() {
 /** Called once when a rally is decided. */
 function onPointScored(winner) {
   addPoint(match, winner); // may end the match
+  if (match.isOver) ui.setPauseAvailable(false); // Restart Match takes over from here
   ui.updateScore(match, winner);
   ui.showPointAnnouncement(winner);
   pauseTimeLeft = POINT_PAUSE; // the ball stays dead; next serve after the pause
@@ -401,6 +490,7 @@ function restartMatch() {
   resetRallyForNewMatch(rally);
   ui.updateScore(match);
   ui.hideMatchOver();
+  ui.setPauseAvailable(true);
   startServe();
   startElementsForNewMatch();
 }
@@ -428,6 +518,7 @@ function setMode(mode) {
   restartMatch();
 }
 function toggleMode() {
+  if (isPaused()) return; // switching mode restarts the match: never while paused
   setMode(gameMode === 'ai' ? '2p' : 'ai');
 }
 // Press M to switch mode.
@@ -439,21 +530,38 @@ setMode(gameMode);
 // Press R to re-serve the current rally (does not change the score).
 // Disabled once the match is over: use the Restart Match button instead.
 onKeyPress('KeyR', () => {
-  if (!match.isOver) startServe();
+  if (!match.isOver && !isPaused()) startServe();
 });
 
 // ---------------------------------------------------------------------------
 // 6. Responsive resizing
 // ---------------------------------------------------------------------------
+// The canvas always fills the visible screen; the camera aspect follows it,
+// so rotating or going fullscreen never stretches the court.
 function onResize() {
   const width = window.innerWidth;
   const height = window.innerHeight;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // sharp, but capped for phone speed
   renderer.setSize(width, height);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   fitCamera();
 }
-window.addEventListener('resize', onResize);
+// Phones report their new size a moment AFTER rotating / entering fullscreen
+// (iOS especially), so we also re-measure shortly afterwards.
+let resizeTimer = 0;
+function onScreenChange() {
+  onResize();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(onResize, 350);
+}
+window.addEventListener('resize', onScreenChange);
+window.addEventListener('orientationchange', onScreenChange);
+window.visualViewport?.addEventListener('resize', onScreenChange);
+onFullscreenChange(() => {
+  showFullscreenState();
+  onScreenChange();
+});
 onResize();
 
 // ---------------------------------------------------------------------------
@@ -472,9 +580,9 @@ function gameLoop(timestamp) {
   timer.update(timestamp);
   const delta = Math.min(timer.getDelta(), 0.1);
 
-  // Phone held upright: the "rotate your device" screen is showing,
-  // so pause the game (just keep drawing) until it's turned sideways.
-  if (touch.isPortraitBlocked()) {
+  // PAUSED (pause button, or a phone overlay is showing): nothing moves,
+  // nothing charges, no timers run. Just keep drawing the frozen scene.
+  if (isPaused()) {
     renderer.render(scene, camera);
     return;
   }

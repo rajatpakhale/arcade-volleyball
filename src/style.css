@@ -20,6 +20,8 @@ body {
 
 canvas {
   display: block;
+  position: fixed; /* pinned to the visible screen: no page scrolling, ever */
+  inset: 0;
   width: 100%;
   height: 100%;
   touch-action: none; /* stop the browser from scrolling/zooming when touched */
@@ -52,6 +54,7 @@ canvas {
 /* --- Scoreboard ---------------------------------------------------------- */
 .scoreboard {
   position: absolute;
+  z-index: 2; /* stays above the pause screen, so its Play button can resume */
   top: calc(12px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
@@ -59,6 +62,32 @@ canvas {
   align-items: flex-start;
   gap: 8px;
 }
+
+/* Middle column: Play/Pause button on top, "FIRST TO 5" under it. */
+.score-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.pause-button {
+  width: 50px;
+  height: 50px;
+  padding: 11px;
+  border-radius: 50%;
+  border: 3px solid white;
+  background: linear-gradient(180deg, #8a72ff 0%, var(--purple) 60%, #4c34b5 100%);
+  color: white;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  touch-action: manipulation;
+}
+.pause-button svg { display: block; width: 100%; height: 100%; }
+.pause-button.paused { background: linear-gradient(180deg, #4fe08a 0%, #22b35e 60%, #168a45 100%); animation: pulse 1s ease-in-out infinite alternate; }
+.pause-button:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25); }
+.pause-button.hidden { display: none; }
+@keyframes pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
 
 /* One column per player: score card on top, element + power bar below. */
 .score-side {
@@ -105,25 +134,47 @@ canvas {
 
 .score-target {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 4px 12px;
-  border-radius: 14px;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 1px 9px;
+  border-radius: 999px;
   background: linear-gradient(180deg, #ffe07a 0%, var(--yellow) 60%, #f0a81c 100%);
   color: var(--ink);
   font-size: 10px;
   letter-spacing: 1px;
-  border: 3px solid white;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  border: 2px solid white;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
 }
-.score-target strong { font-size: 22px; line-height: 1; }
+.score-target strong { font-size: 14px; line-height: 1.1; }
 
 /* --- Mode button (VS CPU / 2 PLAYERS) ------------------------------------- */
-.mode-button {
+/* Top-right: fullscreen (touch screens only) + VS CPU / 2 PLAYERS. */
+.hud-right {
   position: absolute;
   top: calc(12px + env(safe-area-inset-top));
   right: calc(12px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.fullscreen-button {
+  width: 40px;
+  height: 40px;
+  padding: 7px;
+  border-radius: 50%;
+  border: 3px solid white;
+  background: rgba(20, 24, 70, 0.55);
+  color: white;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25);
+  touch-action: manipulation;
+}
+.fullscreen-button svg { display: block; width: 100%; height: 100%; }
+.fullscreen-button.hidden { display: none; }
+.mode-button {
+  min-height: 40px;
   padding: 8px 14px;
   border-radius: 999px;
   border: 3px solid white;
@@ -300,6 +351,65 @@ canvas {
   to { box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2), 0 0 16px var(--element-color), 0 0 4px white; transform: scale(1.06); }
 }
 
+/* --- Pause screen ---------------------------------------------------------- */
+.pause-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: rgba(20, 24, 70, 0.5);
+  pointer-events: auto; /* catches taps: nothing underneath can be touched */
+  animation: fade-in 0.2s ease-out;
+}
+.pause-screen.hidden { display: none; }
+.pause-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 70px; /* clear of the scoreboard */
+  padding: 18px 28px 20px;
+  border-radius: 24px;
+  background: white;
+  color: var(--ink);
+  border: 5px solid var(--purple);
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.25);
+  animation: pop-in 0.3s ease-out;
+}
+.pause-title { font-size: clamp(22px, 5vw, 34px); letter-spacing: 3px; color: var(--purple); }
+.resume-button {
+  min-height: 48px;
+  padding: 10px 30px;
+  border: none;
+  border-radius: 999px;
+  background: #22b35e;
+  color: white;
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 #168a45;
+  touch-action: manipulation;
+}
+.resume-button:active { transform: translateY(3px); box-shadow: 0 2px 0 #168a45; }
+.pause-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.pause-sound-button,
+.pause-fullscreen-button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 3px solid var(--purple);
+  background: white;
+  color: var(--purple);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.pause-fullscreen-button.hidden { display: none; }
+
 /* --- Match over screen ----------------------------------------------------- */
 .match-over {
   position: absolute;
@@ -439,41 +549,162 @@ canvas {
 .joystick.red .joystick-knob { background: var(--red); }
 .joystick-knob.returning { transition: transform 0.12s ease-out; }
 
-/* --- "Rotate your device" screen (portrait only) ------------------------------ */
-#rotate-message {
+/* ==========================================================================
+   Phone screens: welcome (fullscreen offer) + rotate your device
+   ========================================================================== */
+.screen-overlay {
   display: none;
   position: fixed;
   inset: 0;
-  z-index: 50;
-  flex-direction: column;
+  z-index: 50; /* above the game, HUD and touch controls */
   align-items: center;
   justify-content: center;
-  gap: 24px;
-  padding: 24px;
-  background: linear-gradient(180deg, #3d9cf0, #6a4fd8);
+  padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 30%, rgba(61, 156, 240, 0.92), rgba(106, 79, 216, 0.95));
   color: white;
   font-family: "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
   font-weight: 800;
   text-align: center;
+  overflow-y: auto; /* tiny screens: the panel can still be reached */
 }
-.rotate-text { font-size: 22px; max-width: 260px; line-height: 1.3; }
+.screen-overlay.open { display: flex; }
+.screen-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  animation: pop-in 0.35s ease-out;
+}
+.screen-title { margin: 0; font-size: clamp(24px, 6vw, 36px); letter-spacing: 1px; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.25); }
+.screen-text { margin: 0 0 6px; font-size: 16px; font-weight: 700; line-height: 1.35; opacity: 0.95; }
+.screen-ball { font-size: 44px; line-height: 1; animation: ball-bounce 0.9s ease-in-out infinite alternate; }
+@keyframes ball-bounce { from { transform: translateY(0); } to { transform: translateY(-10px); } }
+.screen-primary,
+.screen-secondary {
+  min-height: 48px;
+  min-width: 240px;
+  padding: 10px 26px;
+  border-radius: 999px;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.screen-primary {
+  border: none;
+  background: var(--yellow);
+  color: var(--ink);
+  font-size: 20px;
+  letter-spacing: 1px;
+  box-shadow: 0 5px 0 #c9921a;
+}
+.screen-primary:active { transform: translateY(3px); box-shadow: 0 2px 0 #c9921a; }
+.screen-secondary {
+  border: 3px solid white;
+  background: transparent;
+  color: white;
+  font-size: 16px;
+}
+
+/* Rotating-phone drawing: a phone that turns sideways, with a little court on it. */
 .rotate-phone {
-  width: 60px;
-  height: 100px;
-  border: 6px solid white;
+  position: relative;
+  width: 58px;
+  height: 96px;
+  margin: 6px 0 10px;
+  border: 5px solid white;
   border-radius: 14px;
-  animation: rotate-hint 2s ease-in-out infinite;
+  animation: rotate-hint 2.2s ease-in-out infinite;
 }
+.rotate-phone-court {
+  position: absolute;
+  inset: 22% 18%;
+  border-radius: 3px;
+  background: #ff9a3c;
+  box-shadow: inset 0 0 0 2px white;
+}
+.rotate-phone-court::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: white; }
 @keyframes rotate-hint {
   0%, 20% { transform: rotate(0deg); }
-  50%, 70% { transform: rotate(-90deg); }
+  50%, 75% { transform: rotate(-90deg); }
   100% { transform: rotate(0deg); }
 }
 
-@media (orientation: portrait) {
-  body.touch-mode #rotate-message { display: flex; }
-  body.touch-mode #touch-controls { display: none; }
+/* Small message at the bottom (e.g. "fullscreen isn't available here"). */
+.screen-toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  max-width: min(90vw, 460px);
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(20, 24, 70, 0.88);
+  color: white;
+  font-family: "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  transform: translate(-50%, 20px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
 }
+.screen-toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Player vs CPU on a touch screen: only the left (blue) joystick is needed. */
 body.mode-ai .touch-zone.right { display: none; }
+
+/* ==========================================================================
+   Small screens. The 3D scene is NOT scaled: only the HUD gets more compact,
+   and the camera (main.js) re-frames the court around it.
+   ========================================================================== */
+
+/* Phones held sideways (short screens). */
+@media (max-height: 500px) {
+  .scoreboard { top: calc(6px + env(safe-area-inset-top)); gap: 6px; }
+  .score-side, .score-middle { gap: 3px; }
+  .score-card { padding: 2px 10px; border-width: 2px; border-radius: 12px; gap: 7px; }
+  .score-name { font-size: 11px; }
+  .score-value { font-size: 22px; }
+  .pause-button { width: 38px; height: 38px; padding: 8px; border-width: 2px; }
+  .score-target { font-size: 8px; padding: 0 7px; }
+  .score-target strong { font-size: 11px; }
+  .power-element { font-size: 9px; padding: 0 8px; border-width: 1.5px; }
+  .power-bar { height: 11px; border-width: 1.5px; }
+  .power-label { font-size: 8px; line-height: 8px; }
+  .hud-right, .sound-control { top: calc(6px + env(safe-area-inset-top)); }
+  .hud-right { right: calc(8px + env(safe-area-inset-right)); gap: 6px; }
+  .sound-control { left: calc(8px + env(safe-area-inset-left)); padding: 2px; border-width: 2px; }
+  .sound-volume { display: none; } /* volume stays on desktop; phones get on/off (also in the pause menu) */
+  .sound-button { width: 32px; height: 32px; }
+  .fullscreen-button { width: 36px; height: 36px; padding: 6px; border-width: 2px; }
+  .mode-button { min-height: 36px; padding: 6px 11px; font-size: 11px; border-width: 2px; }
+  .pause-panel { margin-top: 40px; padding: 12px 22px 14px; gap: 8px; }
+  .screen-panel { gap: 6px; }
+  .screen-ball { font-size: 30px; }
+  .screen-text { font-size: 14px; margin-bottom: 2px; }
+  .announcement,
+  .announcement.attack,
+  .announcement.power-ready { top: 42%; } /* below the scoreboard + power bars */
+  .announcement { font-size: clamp(18px, 7vh, 30px); padding: 6px 18px; border-width: 3px; }
+  .announcement.point { padding: 4px 22px 6px; }
+  .announcement-big { font-size: clamp(30px, 12vh, 52px); }
+  .announcement-small { font-size: clamp(13px, 4.5vh, 18px); }
+}
+
+/* Narrow screens (phone in portrait, "Continue in portrait"): the scoreboard
+   takes the top row, the side buttons drop to a row just below it. */
+@media (max-width: 600px) {
+  .scoreboard { gap: 4px; top: calc(6px + env(safe-area-inset-top)); }
+  .score-card { padding: 2px 8px; gap: 6px; }
+  .score-name { font-size: 10px; }
+  .score-value { font-size: 22px; }
+  .pause-button { width: 38px; height: 38px; padding: 8px; }
+  .power-element { font-size: 8px; padding: 0 6px; }
+  .power-label { font-size: 7px; }
+  .sound-volume { display: none; }
+  .hud-right, .sound-control { top: calc(84px + env(safe-area-inset-top)); }
+  .announcement { white-space: normal; max-width: 86vw; text-align: center; }
+}

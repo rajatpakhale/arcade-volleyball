@@ -162,7 +162,9 @@ function createJoystick(zone, colorClass) {
 /**
  * Builds the mobile controls for local 2-player mode.
  *
- * @returns {{ enabled: boolean, getDirection: (side:number) => {x:number,z:number}, isPortraitBlocked: () => boolean }}
+ * (The "rotate your device" and fullscreen screens live in screens.js.)
+ *
+ * @returns {{ enabled: boolean, getDirection: (side:number) => {x:number,z:number}, releaseAll: () => void }}
  */
 export function createTouchControls() {
   const none = { x: 0, z: 0 };
@@ -172,7 +174,7 @@ export function createTouchControls() {
     return {
       enabled: false,
       getDirection: () => none,
-      isPortraitBlocked: () => false,
+      releaseAll() {},
     };
   }
 
@@ -194,29 +196,10 @@ export function createTouchControls() {
   overlay.append(leftZone, rightZone);
   document.body.appendChild(overlay);
 
-  // "Please rotate" message, shown by CSS only in portrait.
-  const rotate = document.createElement('div');
-  rotate.id = 'rotate-message';
-  rotate.innerHTML = `
-    <div class="rotate-phone"></div>
-    <div class="rotate-text">Rotate your device to landscape to play</div>
-  `;
-  document.body.appendChild(rotate);
-
   // Block browser gestures that could interrupt play.
   document.addEventListener('contextmenu', (e) => e.preventDefault()); // long-press menu
   document.addEventListener('gesturestart', (e) => e.preventDefault()); // iOS pinch zoom
   document.addEventListener('dblclick', (e) => e.preventDefault()); //     double-tap zoom
-
-  // Try to lock landscape. Most browsers only allow this in fullscreen,
-  // so if it fails we simply rely on the rotate message.
-  window.addEventListener(
-    'pointerdown',
-    () => {
-      screen.orientation?.lock?.('landscape').catch(() => {});
-    },
-    { once: true }
-  );
 
   // Safety: let go of both joysticks whenever play is interrupted, so a
   // stick can never stay "held" with no finger on it.
@@ -233,7 +216,7 @@ export function createTouchControls() {
   return {
     enabled: true,
     getDirection: (side) => (side === LEFT ? blueStick : redStick).getDirection(),
-    /** True while the phone is upright: the game pauses behind the rotate message. */
-    isPortraitBlocked: () => portraitQuery.matches,
+    /** Let go of both sticks (used when the game pauses). */
+    releaseAll,
   };
 }

@@ -4,6 +4,7 @@ import { LEFT, RIGHT } from './rally.js';
 //   - scoreboard (top of the screen)
 //   - point announcement ("Blue scores!")
 //   - match-over screen with a Restart Match button
+//   - Play/Pause button (middle of the scoreboard) and the pause screen
 //
 // This file only SHOWS things. The scoring rules live in rally.js / match.js.
 
@@ -18,8 +19,10 @@ const CLASSES = { [LEFT]: 'blue', [RIGHT]: 'red' };
  * @param {() => void} options.onRestart     called when Restart Match is clicked
  * @param {() => void} options.onToggleMode  called when the mode button is clicked
  * @param {object} options.sound             the sound system (for the on/off + volume controls)
+ * @param {() => void} options.onTogglePause      called by the Play/Pause button and Resume Match
+ * @param {() => void} options.onToggleFullscreen called by the fullscreen buttons (touch screens)
  */
-export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
+export function createUI({ pointsToWin, onRestart, onToggleMode, sound, onTogglePause, onToggleFullscreen }) {
   const root = document.createElement('div');
   root.id = 'ui';
   root.innerHTML = `
@@ -31,7 +34,10 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
         </div>
         ${powerMeterHTML('blue')}
       </div>
-      <div class="score-target">FIRST TO<strong>${pointsToWin}</strong></div>
+      <div class="score-middle">
+        <button class="pause-button" type="button" title="Pause (P)" aria-label="Pause match">${PAUSE_ICON}</button>
+        <div class="score-target">FIRST TO <strong>${pointsToWin}</strong></div>
+      </div>
       <div class="score-side">
         <div class="score-card red">
           <span class="score-value" data-side="red">0</span>
@@ -41,15 +47,30 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
       </div>
     </div>
 
-    <button class="mode-button" type="button" title="Switch mode (M)"></button>
 
     <div class="sound-control">
       <button class="sound-button" type="button" title="Sound on/off (N)" aria-label="Sound on/off"></button>
       <input class="sound-volume" type="range" min="0" max="100" step="5" aria-label="Volume" />
     </div>
 
+    <div class="hud-right">
+      <button class="fullscreen-button hidden" type="button" title="Fullscreen" aria-label="Enter fullscreen">${FULLSCREEN_ICON}</button>
+      <button class="mode-button" type="button" title="Switch mode (M)"></button>
+    </div>
+
     <div class="announcement"></div>
     <div class="screen-tint"></div>
+
+    <div class="pause-screen hidden">
+      <div class="pause-panel">
+        <div class="pause-title">MATCH PAUSED</div>
+        <button class="resume-button" type="button">▶ Resume Match</button>
+        <div class="pause-row">
+          <button class="pause-sound-button" type="button"></button>
+          <button class="pause-fullscreen-button hidden" type="button"></button>
+        </div>
+      </div>
+    </div>
 
     <div class="match-over hidden">
       <div class="match-over-panel">
@@ -83,6 +104,35 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
     [RIGHT]: root.querySelector('.power-meter[data-side="red"]'),
   };
 
+  // --- Play / Pause -----------------------------------------------------------
+  const pauseButton = root.querySelector('.pause-button');
+  const pauseScreen = root.querySelector('.pause-screen');
+  const pauseSoundButton = root.querySelector('.pause-sound-button');
+  const fullscreenButton = root.querySelector('.fullscreen-button');
+  const pauseFullscreenButton = root.querySelector('.pause-fullscreen-button');
+  pauseButton.addEventListener('click', () => {
+    pauseButton.blur();
+    onTogglePause();
+  });
+  root.querySelector('.resume-button').addEventListener('click', (event) => {
+    event.currentTarget.blur();
+    onTogglePause();
+  });
+  pauseSoundButton.addEventListener('click', () => {
+    pauseSoundButton.blur();
+    sound.toggle();
+  });
+  for (const button of [fullscreenButton, pauseFullscreenButton]) {
+    button.addEventListener('click', () => {
+      button.blur();
+      onToggleFullscreen();
+    });
+  }
+  // Touches on buttons must never also grab a joystick underneath.
+  for (const el of root.querySelectorAll('button, .sound-control, .pause-screen')) {
+    el.addEventListener('pointerdown', (event) => event.stopPropagation());
+  }
+
   modeButton.addEventListener('click', () => {
     modeButton.blur(); // keep keyboard keys going to the game
     onToggleMode();
@@ -95,6 +145,7 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
     soundButton.textContent = enabled && volume > 0 ? '🔊' : '🔇';
     soundButton.classList.toggle('off', !enabled || volume === 0);
     soundVolume.value = Math.round(volume * 100);
+    pauseSoundButton.textContent = enabled && volume > 0 ? '🔊 Sound: ON' : '🔇 Sound: OFF';
   }
   showSoundSettings(sound.getSettings());
   sound.onChange(showSoundSettings);
@@ -104,8 +155,6 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
   });
   soundVolume.addEventListener('input', () => sound.setVolume(soundVolume.value / 100));
   soundVolume.addEventListener('change', () => soundVolume.blur()); // keys go back to the game
-  // Don't let touches on the controls reach the joysticks underneath.
-  root.querySelector('.sound-control').addEventListener('pointerdown', (event) => event.stopPropagation());
 
   restartButton.addEventListener('click', () => {
     restartButton.blur(); // so Space/Enter go back to the game, not the button
@@ -206,8 +255,39 @@ export function createUI({ pointsToWin, onRestart, onToggleMode, sound }) {
     hideMatchOver() {
       matchOver.classList.add('hidden');
     },
+
+    /** Paused: play icon + the MATCH PAUSED screen. Running: pause icon. */
+    setPaused(paused) {
+      pauseButton.innerHTML = paused ? PLAY_ICON : PAUSE_ICON;
+      pauseButton.title = paused ? 'Resume (P)' : 'Pause (P)';
+      pauseButton.setAttribute('aria-label', paused ? 'Resume match' : 'Pause match');
+      pauseButton.classList.toggle('paused', paused);
+      pauseScreen.classList.toggle('hidden', !paused);
+    },
+
+    /** The Play/Pause button is hidden once the match is over (Restart Match takes over). */
+    setPauseAvailable(available) {
+      pauseButton.classList.toggle('hidden', !available);
+    },
+
+    /** Fullscreen buttons: only where the browser supports fullscreen. */
+    setFullscreenState({ supported, active }) {
+      fullscreenButton.classList.toggle('hidden', !supported);
+      pauseFullscreenButton.classList.toggle('hidden', !supported);
+      fullscreenButton.innerHTML = active ? EXIT_FULLSCREEN_ICON : FULLSCREEN_ICON;
+      fullscreenButton.title = active ? 'Exit fullscreen' : 'Fullscreen';
+      fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+      pauseFullscreenButton.textContent = active ? '✕ Exit Fullscreen' : '⛶ Fullscreen';
+    },
   };
 }
+
+// Small inline SVG icons (no image files needed, crisp at any size).
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const PAUSE_ICON = svg('<rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor"/>');
+const PLAY_ICON = svg('<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/>');
+const FULLSCREEN_ICON = svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>');
+const EXIT_FULLSCREEN_ICON = svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>');
 
 /** The element name + power bar shown under each score card. */
 function powerMeterHTML(colorClass) {
